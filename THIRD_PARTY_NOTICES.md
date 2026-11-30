@@ -11,7 +11,8 @@ files, add a note saying they were changed, as section 4(b) of the license requi
 
 ## searxng/settings.yml
 
-Adapted from Perplexica's [searxng/settings.yml](https://github.com/ItzCrazyKns/Perplexica/blob/348feca3e378/searxng/settings.yml)
+Adapted from [searxng/settings.yml](https://github.com/ItzCrazyKns/Vane/blob/348feca3e378/searxng/settings.yml)
+in Vane, formerly Perplexica, by GitHub user [ItzCrazyKns](https://github.com/ItzCrazyKns)
 (commit `348feca3e378`). Copyright (c) 2026 ItzCrazyKns. MIT License.
 
 ## Services run alongside the app
@@ -23,7 +24,7 @@ under their own licenses:
 |---|---|
 | [Ollama](https://github.com/ollama/ollama) (`ollama/ollama`) | MIT |
 | [SearXNG](https://github.com/searxng/searxng) (`searxng/searxng`) | AGPL-3.0 |
-| [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-9B) model weights (default model) | Apache-2.0 |
+| [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-4B) model weights (default model) | Apache-2.0 |
 
 ## Dependencies
 

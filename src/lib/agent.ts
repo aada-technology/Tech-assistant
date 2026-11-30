@@ -12,10 +12,6 @@ import { readSkillFile, renderSkill, type Skill } from "./skills";
 import type { Activity, ChatMessage, Source, StreamEvent, TurnView } from "./transcript";
 import { readPage, SearchUnavailableError, webSearch, type Recency } from "./web";
 
-/** Model requests per user turn (each round of tool calls is one). The last one gets no tools. */
-const MAX_STEPS = 10;
-/** Tokens kept free for the model's reply. */
-const OUTPUT_RESERVE = 4096;
 /** Rough size of a token, used to keep requests inside the context window. */
 const CHARS_PER_TOKEN = 3.5;
 
@@ -26,7 +22,8 @@ const TOOLS: ToolDefinition[] = [
       name: "web_search",
       description:
         "Search the web. Returns numbered results with a title, URL and short snippet. Use it for anything " +
-        "recent, changeable or that you are not sure of. Cite results by their number, like [1].",
+        "recent, changeable or that you are not sure of. Cite results by their number, like [1]. If the " +
+        "snippets answer the question, answer straight away.",
       parameters: {
         type: "object",
         properties: {
@@ -46,8 +43,8 @@ const TOOLS: ToolDefinition[] = [
     function: {
       name: "fetch_page",
       description:
-        "Read the text of a web page. Use it to check important facts on the page itself instead of relying on a " +
-        "search snippet. Pass a full URL, usually one from web_search results.",
+        "Read the text of a web page. Use it only when the search snippets don't answer the question, or to check " +
+        "an important fact on the most authoritative page. Pass a full URL, usually one from web_search results.",
       parameters: {
         type: "object",
         properties: { url: { type: "string", description: "Full http(s) URL of the page" } },
@@ -239,7 +236,9 @@ const sizeOf = (m: OllamaMessage) =>
   m.content.length + ("thinking" in m && m.thinking ? m.thinking.length : 0) +
   ("tool_calls" in m && m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 20;
 
-const budgetChars = () => (config.contextLength - OUTPUT_RESERVE) * CHARS_PER_TOKEN - JSON.stringify(TOOLS).length;
+/** Tokens kept free for the model's reply. */
+const outputReserve = () => Math.min(config.maxOutputTokens, Math.floor(config.contextLength / 2));
+const budgetChars = () => (config.contextLength - outputReserve()) * CHARS_PER_TOKEN - JSON.stringify(TOOLS).length;
 
 /** The most recent part of the earlier conversation that fits in a share of the context window. */
 export function fitHistory(history: ChatMessage[], maxChars: number): ChatMessage[] {
@@ -323,10 +322,11 @@ export async function runTurn(opts: TurnOptions): Promise<void> {
       }),
     );
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  const maxSteps = config.maxSteps;
+  for (let step = 0; step < maxSteps; step++) {
     emit({ type: "step" });
     turnStart = fitTurn(messages, turnStart);
-    const lastStep = step === MAX_STEPS - 1;
+    const lastStep = step === maxSteps - 1;
 
     let content = "";
     let thinking = "";
@@ -384,6 +384,6 @@ export async function runTurn(opts: TurnOptions): Promise<void> {
 
   // Unreachable in practice: the last step offers no tools, so it ends with an answer.
   view.sources = state.sources.list;
-  log("max_steps", MAX_STEPS);
+  log("max_steps", maxSteps);
   emit({ type: "done", view, notice: "The assistant stopped after many steps. Ask a follow-up to continue." });
 }

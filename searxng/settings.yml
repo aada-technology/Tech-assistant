@@ -1,5 +1,5 @@
 # SearXNG settings for the assistant's private search engine.
-# Based on Perplexica's searxng/settings.yml (MIT, https://github.com/ItzCrazyKns/Perplexica) and
+# Based on the searxng/settings.yml of Vane, formerly Perplexica (MIT, https://github.com/ItzCrazyKns/Vane), and
 # SearXNG's defaults (https://docs.searxng.org/admin/settings/index.html). Only the differences from
 # the defaults are listed here.
 use_default_settings: true

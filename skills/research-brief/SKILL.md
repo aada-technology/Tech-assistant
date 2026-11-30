@@ -8,8 +8,8 @@ description: Produce a sourced research brief on a market, company, competitor, 
 ## Steps
 
 1. Pin down the question. If the purpose, the region or the time period is unclear and would change the answer, ask one short question first. Otherwise state your assumption and continue.
-2. Search broadly first, then narrow. Run several searches with different phrasings. Favour primary sources: official and regulator sites, company filings and announcements, and original reports rather than coverage of them.
-3. Read the key pages with fetch_page. Don't build key findings on search snippets alone.
+2. Search broadly first, then narrow. Run two or three searches with different phrasings. Favour primary sources: official and regulator sites, company filings and announcements, and original reports rather than coverage of them.
+3. Read the one or two most important pages with fetch_page. Don't build the bottom line on search snippets alone.
 4. Cross-check anything central to the conclusion against at least two independent sources. Note publication dates and flag anything older than about 12 months that may have changed.
 5. Separate what is established from what is reported, estimated or disputed.
 
