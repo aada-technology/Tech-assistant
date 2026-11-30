@@ -1,5 +1,6 @@
 # The whole assistant on one server:  docker compose up -d
 # Put the settings from .env.example in a file named .env next to this one.
+# No GPU needed: everything runs on the CPU. 4 cores and 8 GB of RAM is enough for the default model.
 #
 #   assistant  the web app (this repo)
 #   ollama     runs the open-source model (no API key; stays on this server)
@@ -32,24 +33,21 @@ services:
     volumes:
       - ollama:/root/.ollama
     environment:
-      OLLAMA_CONTEXT_LENGTH: ${ASSISTANT_CONTEXT_LENGTH:-32768}
+      OLLAMA_CONTEXT_LENGTH: ${ASSISTANT_CONTEXT_LENGTH:-16384}
       OLLAMA_KEEP_ALIVE: 24h # keep the model loaded between questions
+      # Settings for a CPU server, from Ollama's FAQ (https://docs.ollama.com/faq):
+      OLLAMA_NUM_PARALLEL: "1" # one request at a time; others queue. Each extra slot needs more RAM.
+      OLLAMA_MAX_LOADED_MODELS: "1" # never hold two models in memory
+      OLLAMA_FLASH_ATTENTION: "1" # needed for the next line
+      OLLAMA_KV_CACHE_TYPE: q8_0 # halves the memory the conversation takes, with very little loss in quality
     restart: unless-stopped
-    # NVIDIA GPU (much faster): install the NVIDIA Container Toolkit, then uncomment.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
 
   model:
     image: ollama/ollama:latest
     depends_on: [ollama]
     environment:
       OLLAMA_HOST: http://ollama:11434
-      MODEL: ${ASSISTANT_MODEL:-qwen3.5:9b}
+      MODEL: ${ASSISTANT_MODEL:-qwen3.5:4b}
     entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull \"$$MODEL\""]
     restart: "no"
 

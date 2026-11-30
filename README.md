@@ -4,9 +4,9 @@ A self-hosted AI assistant for Aada's internal team. It searches the web for cur
 its sources, and it follows team-written **skills** (playbooks for recurring tasks). Only invited
 team members can sign in, with their GitHub accounts.
 
-It is built entirely from open-source parts and needs **no AI API keys**: the model runs on your own
-server, and web search goes through your own search engine. There is no per-question bill; the cost
-is the server it runs on.
+It is built entirely from open-source parts and needs **no AI API keys and no GPU**. The model runs
+on an ordinary server's CPU, and web search goes through your own search engine. There is no
+per-question bill; the cost is one modest server (4 CPU cores, 8 GB of RAM).
 
 **Why it exists:** we use AI to serve our clients, so the quality of what the AI produces is part of
 our service. This tool keeps that quality up by:
@@ -41,18 +41,40 @@ When someone asks a question:
 [`src/lib/agent.ts`](src/lib/agent.ts) holds the loop. It also keeps each request inside the
 model's context window by trimming old chat turns and long page text.
 
+### Built to run without a GPU
+
+On a CPU, the model's speed is limited by how much text it reads and writes, so the defaults keep
+both small:
+
+- **A small model:** `qwen3.5:4b`, a 3.3 GB download.
+- **Snippets first:** the model answers from search snippets when they're enough. It reads at most
+  2 pages per answer, 6,000 characters each, and searches at most 3 times. This follows the Speed
+  and Balanced modes of [Vane](https://github.com/ItzCrazyKns/Vane); see
+  [docs/related-work.md](docs/related-work.md).
+- **No reasoning step by default:** step-by-step "thinking" makes the model write hundreds of extra
+  words before it answers, which takes minutes on a CPU.
+- **Ollama tuned for memory:** one request at a time, one model loaded, and a compressed
+  conversation cache ([docker-compose.yml](docker-compose.yml)).
+- **Reuse of repeated work:** the system prompt puts what is the same for everyone first, so Ollama
+  can skip that part on the next question.
+
 ## What you need
 
-- A Linux server (or VM) with Docker. **A GPU makes a big difference**:
+- A Linux server (or VM) with Docker. **No GPU.** Pick the model by how much RAM the server has:
 
-  | Model (`ASSISTANT_MODEL`) | Download | Runs well on | Notes |
+  | Model (`ASSISTANT_MODEL`) | Download | Server | Notes |
   |---|---|---|---|
-  | `qwen3.5:4b` | ~3.5 GB | 8 GB RAM, CPU only | Cheapest; noticeably weaker answers |
-  | `qwen3.5:9b` (default) | ~7 GB | NVIDIA GPU with 8–12 GB, or 16 GB RAM on CPU | Good balance |
-  | `qwen3.5:27b` | ~18 GB | NVIDIA GPU with 24 GB (e.g. L4, A10G, RTX 4090) | Best answers |
+  | `qwen3.5:2b-q4_K_M` | 1.9 GB | 2 CPU cores, 4 GB RAM | Fastest; weaker answers, and it uses tools less reliably |
+  | `qwen3.5:4b` (default) | 3.3 GB | 4 CPU cores, 8 GB RAM | Good balance |
+  | `qwen3.5:9b` | 6.6 GB | 4–8 CPU cores, 16 GB RAM | Better answers, at roughly half the speed |
 
-  On CPU only, a researched answer can take several minutes. Any Ollama model with tool support
-  works ([list](https://ollama.com/search?c=tools)); change one setting and restart.
+  On a CPU, speed depends mostly on the model's size: a smaller download means faster answers.
+  To measure your server, run
+  `docker compose exec ollama ollama run qwen3.5:4b --verbose "Say hello"` and read the "eval rate"
+  (tokens per second; a token is about three-quarters of a word). Any Ollama model with tool
+  support works ([list](https://ollama.com/search?c=tools)); change one setting and restart.
+- About 10 GB of disk. The Ollama image alone is a 3.4 GB download, because it bundles GPU
+  libraries; on a CPU server they stay unused on disk.
 - Access to the `aada-technology` GitHub account (for the sign-in app).
 
 ## Setup
@@ -93,13 +115,17 @@ docker compose logs -f model   # first start: watch the model download, then it 
 ```
 
 The app is now on `http://127.0.0.1:3000`. Put HTTPS in front of it (Caddy, nginx or your cloud's
-load balancer) and set `AUTH_URL` to the public `https://` address. For an NVIDIA GPU, install the
-NVIDIA Container Toolkit and uncomment the `deploy:` block in [docker-compose.yml](docker-compose.yml).
+load balancer) and set `AUTH_URL` to the public `https://` address.
 
 Production notes:
 
-- **Long-lived responses.** Answers stream for several minutes during research. Set proxy and
+- **One request at a time.** On a CPU, Ollama answers one request at a time. If two people ask at
+  once, the second waits a little longer. That suits a small team; for many simultaneous users,
+  use a server with more cores.
+- **Long-lived responses.** Answers can stream for a few minutes during research. Set proxy and
   load-balancer idle timeouts to at least 600 seconds and turn off response buffering.
+- **The first question after a restart is slow** while the model loads into memory. After that it
+  stays loaded (`OLLAMA_KEEP_ALIVE=24h`).
 - `GET /api/health` is an unauthenticated health check.
 - Every push to `main` publishes the app image to `ghcr.io/aada-technology/tech-assistant`
   ([workflow](.github/workflows/docker-publish.yml)). To update: `docker compose pull && docker compose up -d`.
@@ -112,7 +138,7 @@ npm install
 # Ollama: install from https://ollama.com, then:  ollama pull qwen3.5:4b
 # SearXNG: docker run -d -p 8080:8080 -e SEARXNG_SECRET=dev \
 #            -v ./searxng/settings.yml:/etc/searxng/settings.yml:ro docker.io/searxng/searxng
-cp .env.example .env.local   # set ASSISTANT_MODEL=qwen3.5:4b for a laptop
+cp .env.example .env.local   # fill in the required values
 npm run dev                  # http://localhost:3000
 ```
 
@@ -122,8 +148,9 @@ npm run dev                  # http://localhost:3000
 |---|---|
 | Teach the assistant a new task | Add a skill: [skills/README.md](skills/README.md) |
 | Change its tone or ground rules | Edit [`prompts/system.md`](prompts/system.md) |
-| Better answers | Use a bigger model (`ASSISTANT_MODEL=qwen3.5:27b`) on a bigger GPU, or set `ASSISTANT_THINK=true` |
-| Faster answers | Set `ASSISTANT_THINK=false`, or use a smaller model |
+| Better answers | Use `ASSISTANT_MODEL=qwen3.5:9b` on a 16 GB server, or set `ASSISTANT_THINK=true` (much slower) |
+| Faster answers | Use `ASSISTANT_MODEL=qwen3.5:2b-q4_K_M`, or lower `MAX_PAGE_READS_PER_ANSWER` to 1 |
+| More thorough research | Raise `MAX_SEARCHES_PER_ANSWER`, `MAX_PAGE_READS_PER_ANSWER` and `ASSISTANT_MAX_STEPS` (slower) |
 | Block certain websites | Set `WEB_BLOCKED_DOMAINS` |
 | Give someone access | Add their GitHub username to `ALLOWED_GITHUB_USERS` and restart |
 
@@ -158,6 +185,7 @@ prompts/system.md        Base instructions for the assistant
 skills/                  Team playbooks (one folder per skill, Agent Skills format)
 searxng/settings.yml     Search engine settings
 docker-compose.yml       The full stack: app, Ollama, model download, SearXNG
+docs/related-work.md     Similar projects, who built them, and what we took from them
 src/auth.ts              GitHub sign-in and allowlist checks
 src/proxy.ts             Redirects signed-out visitors to /signin
 src/lib/agent.ts         Tool loop, citations, context-window trimming
@@ -170,25 +198,44 @@ src/components/          Chat interface
 scripts/                 check-skills and new-skill helpers
 ```
 
+## GitHub accounts
+
+| Account | Role |
+|---|---|
+| [aada-technology](https://github.com/aada-technology) | Owns this repository. Reviews and merges pull requests, owns the sign-in OAuth App, and publishes the Docker image to `ghcr.io/aada-technology`. |
+| [Iyamokuma](https://github.com/Iyamokuma) | Collaborator with write access. Writes changes on branches and opens pull requests. |
+
+Changes reach `main` only through a pull request that `aada-technology` reviews.
+
 ## Built on (open-source references)
 
-| Project | What this repo takes from it |
-|---|---|
-| [Ollama](https://github.com/ollama/ollama) | Runs the model on your server, with tool calling and streaming (MIT). The agent loop follows its [tool-calling guide](https://docs.ollama.com/capabilities/tool-calling). |
-| [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-9B) | The default model: open weights under Apache-2.0, with tool use and reasoning. |
-| [SearXNG](https://github.com/searxng/searxng) | Private metasearch engine, run unmodified as its own container (AGPL-3.0; that license covers SearXNG, not this app). |
-| [Perplexica](https://github.com/ItzCrazyKns/Perplexica) | An open-source answer engine built on SearXNG and local models. [`searxng/settings.yml`](searxng/settings.yml) starts from its configuration, and the numbered-citation approach follows its answer prompts (MIT). |
-| [mozilla/readability](https://github.com/mozilla/readability) | Pulls the article text out of web pages, as Firefox Reader View does (Apache-2.0). Runs on [linkedom](https://github.com/WebReflection/linkedom) (ISC). |
-| [anthropics/skills](https://github.com/anthropics/skills) | The `skills/internal-comms` skill, copied unchanged under Apache-2.0 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), and the folder-per-skill layout. Browse it for more skills to import. |
-| [Agent Skills specification](https://agentskills.io/specification) | The `SKILL.md` format. `npm run check-skills` enforces its rules, so skills stay portable. |
-| [vercel/next.js `with-docker` example](https://github.com/vercel/next.js/tree/canary/examples/with-docker) | The pattern behind the Dockerfile: standalone output, a slim Node LTS image and a non-root user (MIT). |
-| [nextauthjs/next-auth](https://github.com/nextauthjs/next-auth) | GitHub sign-in and the encrypted session cookie (ISC). |
+| Project | GitHub account | What this repo takes from it |
+|---|---|---|
+| [Ollama](https://github.com/ollama/ollama) | [ollama](https://github.com/ollama) | Runs the model on your server's CPU, with tool calling and streaming (MIT). The agent loop follows its [tool-calling guide](https://docs.ollama.com/capabilities/tool-calling); the CPU memory settings come from its [FAQ](https://docs.ollama.com/faq). |
+| [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) | [ggml-org](https://github.com/ggml-org) | The library Ollama builds on; it makes running models on a CPU practical (MIT). |
+| [Qwen3.5](https://huggingface.co/Qwen/Qwen3.5-4B) | [QwenLM](https://github.com/QwenLM) | The default model: open weights under Apache-2.0, with tool use. |
+| [SearXNG](https://github.com/searxng/searxng) | [searxng](https://github.com/searxng) | Private metasearch engine, run unmodified as its own container (AGPL-3.0; that license covers SearXNG, not this app). |
+| [Vane](https://github.com/ItzCrazyKns/Vane), formerly Perplexica | [ItzCrazyKns](https://github.com/ItzCrazyKns) | An open-source answer engine built on SearXNG and local models. [`searxng/settings.yml`](searxng/settings.yml) starts from its configuration (MIT); the numbered citations and the snippets-first CPU defaults follow its approach. |
+| [mozilla/readability](https://github.com/mozilla/readability) | [mozilla](https://github.com/mozilla) | Pulls the article text out of web pages, as Firefox Reader View does (Apache-2.0). Runs on [linkedom](https://github.com/WebReflection/linkedom) by [WebReflection](https://github.com/WebReflection) (ISC). |
+| [anthropics/skills](https://github.com/anthropics/skills) | [anthropics](https://github.com/anthropics) | The `skills/internal-comms` skill, copied unchanged under Apache-2.0 (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), and the folder-per-skill layout. Browse it for more skills to import. |
+| [Agent Skills specification](https://agentskills.io/specification) | [agentskills](https://github.com/agentskills) | The `SKILL.md` format. `npm run check-skills` enforces its rules, so skills stay portable. |
+| [vercel/next.js `with-docker` example](https://github.com/vercel/next.js/tree/canary/examples/with-docker) | [vercel](https://github.com/vercel) | The pattern behind the Dockerfile: standalone output, a slim Node LTS image and a non-root user (MIT). |
+| [nextauthjs/next-auth](https://github.com/nextauthjs/next-auth) | [nextauthjs](https://github.com/nextauthjs) | GitHub sign-in and the encrypted session cookie (ISC). |
+
+Other people have built similar self-hosted answer engines: Vane, LLocalSearch, Local Deep
+Research, Perplexideez, Farfalle and Morphic, among others.
+[docs/related-work.md](docs/related-work.md) covers who built each one, how they cope without a
+GPU, and what this repo took from them.
 
 ## Known limits and next steps
 
-- **Answer quality depends on the model and hardware.** Open models on modest hardware are less
-  accurate than the largest commercial ones, and can occasionally misuse a tool or skip a search.
-  The system prompt and citations help; a bigger model helps most. Spot-check important answers.
+- **Answer quality depends on the model.** A 4B model on a CPU is much less capable than the large
+  commercial models. It can miss nuance, occasionally misuse a tool or skip a search, and it reads
+  less per answer. The citations make answers easy to check; spot-check anything important. For
+  better answers, use `qwen3.5:9b` on a 16 GB server.
+- **Speed depends on the server.** Expect an answer to stream at reading pace or slower, and a
+  researched answer to take a minute or more. Measure with the `--verbose` command under
+  [What you need](#what-you-need).
 - **Search depends on public engines.** SearXNG queries engines like Google, Bing and DuckDuckGo
   from your server's address. Heavy use can get rate-limited; if results dry up, enable more
   engines in `searxng/settings.yml`.

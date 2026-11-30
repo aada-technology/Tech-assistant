@@ -51,7 +51,7 @@ export async function* chat({ messages, tools, signal }: ChatRequest): AsyncGene
     ...(tools?.length && { tools }),
     ...(think !== undefined && { think }),
     stream: true,
-    options: { num_ctx: config.contextLength },
+    options: { num_ctx: config.contextLength, num_predict: config.maxOutputTokens },
   };
 
   let res;
