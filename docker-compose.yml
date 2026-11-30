@@ -1,0 +1,68 @@
+# The whole assistant on one server:  docker compose up -d
+# Put the settings from .env.example in a file named .env next to this one.
+#
+#   assistant  the web app (this repo)
+#   ollama     runs the open-source model (no API key; stays on this server)
+#   model      one-off job that downloads the model on first start
+#   searxng    private metasearch engine the assistant uses to search the web
+#
+# Only the assistant is published, on 127.0.0.1:3000. Put HTTPS (Caddy, nginx, a load
+# balancer) in front of it. Ollama and SearXNG are reachable only inside this stack.
+name: tech-assistant
+
+services:
+  assistant:
+    image: ghcr.io/aada-technology/tech-assistant:latest
+    # Or build from source instead of pulling the published image:
+    # build: .
+    env_file: .env
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      SEARXNG_URL: http://searxng:8080
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [ollama, searxng]
+    restart: unless-stopped
+    # Uncomment to edit skills on the server without rebuilding the image:
+    # volumes:
+    #   - ./skills:/app/skills:ro
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${ASSISTANT_CONTEXT_LENGTH:-32768}
+      OLLAMA_KEEP_ALIVE: 24h # keep the model loaded between questions
+    restart: unless-stopped
+    # NVIDIA GPU (much faster): install the NVIDIA Container Toolkit, then uncomment.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  model:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODEL: ${ASSISTANT_MODEL:-qwen3.5:9b}
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull \"$$MODEL\""]
+    restart: "no"
+
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env}
+      FORCE_OWNERSHIP: "false"
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - searxng-cache:/var/cache/searxng
+    restart: unless-stopped
+
+volumes:
+  ollama:
+  searxng-cache:
