@@ -1,0 +1,25 @@
+# SearXNG settings for the assistant's private search engine.
+# Based on Perplexica's searxng/settings.yml (MIT, https://github.com/ItzCrazyKns/Perplexica) and
+# SearXNG's defaults (https://docs.searxng.org/admin/settings/index.html). Only the differences from
+# the defaults are listed here.
+use_default_settings: true
+
+general:
+  instance_name: "Team search"
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  # The assistant reads results as JSON; html keeps the web UI usable for debugging.
+  formats:
+    - html
+    - json
+
+server:
+  # Overwritten by the SEARXNG_SECRET environment variable (set it in .env).
+  secret_key: "change-me-set-SEARXNG_SECRET"
+  # Only the assistant can reach this instance (it isn't published to the internet), so
+  # SearXNG's bot limiter, which needs a Valkey database, stays off.
+  limiter: false
+  public_instance: false
+  image_proxy: false
